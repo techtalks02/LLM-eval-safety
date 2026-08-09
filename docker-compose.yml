@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  # 1. Asynchronous PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: eval_platform_db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 12345
+      POSTGRES_DB: llm_eval_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # 2. FastAPI Backend Service
+  fastapi_app:
+    build: .
+    container_name: eval_platform_api
+    restart: always
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:12345@postgres:5432/llm_eval_db
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # 3. Streamlit Analytics UI
+  streamlit_ui:
+    build: .
+    container_name: eval_platform_ui
+    restart: always
+    command: streamlit run src/app.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      - API_BASE_URL=http://fastapi_app:8000/api/v1/eval
+    depends_on:
+      - fastapi_app
+
+volumes:
+  postgres_data:
